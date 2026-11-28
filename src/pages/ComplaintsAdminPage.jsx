@@ -18,11 +18,17 @@ import { api } from "../services/api";
 export function ComplaintsAdminPage({ complaints = [], workers = [], onRefresh }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
-  const [inspectComplaint, setInspectComplaint] = useState(null);
+  const [inspectComplaintId, setInspectComplaintId] = useState(null);
   const [resolutionNotes, setResolutionNotes] = useState({});
+  const [busyId, setBusyId] = useState(null);
+
+  const inspectComplaint = inspectComplaintId
+    ? complaints.find((item) => item.complaintId === inspectComplaintId) || null
+    : null;
 
   const handleAssignWorker = async (complaintId, workerLabel) => {
     try {
+      setBusyId(complaintId);
       await api.updateComplaint(complaintId, {
         assignedWorker: workerLabel,
         status: "Worker Dispatched"
@@ -30,31 +36,45 @@ export function ComplaintsAdminPage({ complaints = [], workers = [], onRefresh }
       if (onRefresh) onRefresh();
     } catch (err) {
       console.error(err);
+    } finally {
+      setBusyId(null);
     }
   };
 
   const handleResolveComplaint = async (complaintId) => {
     try {
+      setBusyId(complaintId);
       const notes =
-        resolutionNotes[complaintId] ||
+        resolutionNotes[complaintId]?.trim() ||
         "Site inspected and drainage obstruction cleared by municipal team.";
       await api.updateComplaint(complaintId, {
         status: "Resolved",
         resolutionNotes: notes
       });
+      setResolutionNotes((prev) => {
+        const next = { ...prev };
+        delete next[complaintId];
+        return next;
+      });
       if (onRefresh) onRefresh();
     } catch (err) {
       console.error(err);
+    } finally {
+      setBusyId(null);
     }
   };
 
+  const normalizedQuery = searchTerm.trim().toLowerCase();
   const filtered = complaints.filter((c) => {
     const matchesSearch =
-      c.complaintId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.location.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.citizenName.toLowerCase().includes(searchTerm.toLowerCase());
+      !normalizedQuery ||
+      (c.complaintId || "").toLowerCase().includes(normalizedQuery) ||
+      (c.location || "").toLowerCase().includes(normalizedQuery) ||
+      (c.citizenName || "").toLowerCase().includes(normalizedQuery) ||
+      (c.category || "").toLowerCase().includes(normalizedQuery);
     const matchesStatus =
-      selectedStatus === "all" || c.status.toLowerCase() === selectedStatus.toLowerCase();
+      selectedStatus === "all" ||
+      (c.status || "Pending").toLowerCase() === selectedStatus.toLowerCase();
     return matchesSearch && matchesStatus;
   });
 
@@ -86,10 +106,11 @@ export function ComplaintsAdminPage({ complaints = [], workers = [], onRefresh }
 
       {/* Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 p-3 ent-card">
-        <div className="ent-segmented">
+        <div className="ent-segmented flex-wrap">
           {["all", "pending", "in review", "worker dispatched", "resolved"].map((st) => (
             <button
               key={st}
+              type="button"
               onClick={() => setSelectedStatus(st)}
               className={`ent-segmented-btn capitalize ${selectedStatus === st ? "active" : ""}`}
             >
@@ -111,6 +132,15 @@ export function ComplaintsAdminPage({ complaints = [], workers = [], onRefresh }
       </div>
 
       {/* Complaints List Grid */}
+      {filtered.length === 0 ? (
+        <div className="ent-card p-12 text-center text-slate-500">
+          <FileText className="h-8 w-8 text-slate-300 mx-auto mb-2" />
+          <p className="text-sm font-semibold text-slate-700">No Matching Complaints</p>
+          <p className="text-xs text-slate-500 mt-1">
+            No citizen grievances match the selected status filter or search query.
+          </p>
+        </div>
+      ) : (
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
         {filtered.map((c) => (
           <div
@@ -133,10 +163,15 @@ export function ComplaintsAdminPage({ complaints = [], workers = [], onRefresh }
               {/* Photo Thumbnail if attached */}
               {c.photoUrl ? (
                 <div
-                  onClick={() => setInspectComplaint(c)}
+                  onClick={() => setInspectComplaintId(c.complaintId)}
                   className="relative rounded-lg overflow-hidden mb-3 border border-slate-200 group cursor-pointer bg-slate-50"
                 >
-                  <img src={c.photoUrl} alt="Evidence" className="w-full h-36 object-cover group-hover:scale-105 transition" />
+                  <img
+                    src={c.photoUrl}
+                    alt="Evidence"
+                    onError={(e) => { e.currentTarget.style.display = "none"; }}
+                    className="w-full h-36 object-cover group-hover:scale-105 transition"
+                  />
                   <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white text-xs font-medium gap-1">
                     <Eye className="h-4 w-4" />
                     <span>View Evidence</span>
@@ -160,7 +195,8 @@ export function ComplaintsAdminPage({ complaints = [], workers = [], onRefresh }
                 </p>
 
                 <div className="text-[11px] text-slate-500 pt-1">
-                  Citizen: <strong className="text-slate-900">{c.citizenName}</strong> ({c.citizenPhone})
+                  Citizen: <strong className="text-slate-900">{c.citizenName}</strong>{" "}
+                  {c.citizenPhone ? `(${c.citizenPhone})` : ""}
                 </div>
               </div>
             </div>
@@ -175,11 +211,12 @@ export function ComplaintsAdminPage({ complaints = [], workers = [], onRefresh }
               {c.status !== "Resolved" ? (
                 <>
                   <select
-                    defaultValue=""
+                    value=""
+                    disabled={busyId === c.complaintId}
                     onChange={(e) => {
                       if (e.target.value) handleAssignWorker(c.complaintId, e.target.value);
                     }}
-                    className="ent-input w-full text-xs py-1.5"
+                    className="ent-input w-full text-xs py-1.5 disabled:opacity-50"
                   >
                     <option value="" disabled>Dispatch Worker to Site...</option>
                     {workers.map((w) => (
@@ -200,11 +237,12 @@ export function ComplaintsAdminPage({ complaints = [], workers = [], onRefresh }
                     />
                     <button
                       type="button"
+                      disabled={busyId === c.complaintId}
                       onClick={() => handleResolveComplaint(c.complaintId)}
-                      className="ent-btn ent-btn-success text-xs py-1 px-2.5 shrink-0"
+                      className="ent-btn ent-btn-success text-xs py-1 px-2.5 shrink-0 disabled:opacity-50"
                     >
                       <CheckCircle className="h-3.5 w-3.5" />
-                      <span>Resolve</span>
+                      <span>{busyId === c.complaintId ? "Saving..." : "Resolve"}</span>
                     </button>
                   </div>
                 </>
@@ -218,18 +256,27 @@ export function ComplaintsAdminPage({ complaints = [], workers = [], onRefresh }
           </div>
         ))}
       </div>
+      )}
 
       {/* Inspect Photo Modal */}
       {inspectComplaint && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
           <div className="relative max-w-lg w-full rounded-xl border border-slate-200 bg-white p-5 shadow-xl">
             <div className="flex items-center justify-between mb-3 border-b border-slate-100 pb-2">
-              <span className="font-semibold text-sm text-slate-900">Photographic Evidence • {inspectComplaint.complaintId}</span>
-              <button onClick={() => setInspectComplaint(null)} className="p-1 rounded-lg text-slate-400 hover:text-slate-700">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-sm text-slate-900">Photographic Evidence • {inspectComplaint.complaintId}</span>
+                <StatusBadge status={inspectComplaint.status} size="sm" />
+              </div>
+              <button onClick={() => setInspectComplaintId(null)} className="p-1 rounded-lg text-slate-400 hover:text-slate-700">
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <img src={inspectComplaint.photoUrl} alt="Inspection" className="w-full h-72 object-cover rounded-lg border border-slate-200" />
+            <img
+              src={inspectComplaint.photoUrl}
+              alt="Inspection"
+              onError={(e) => { e.currentTarget.style.display = "none"; }}
+              className="w-full h-72 object-cover rounded-lg border border-slate-200"
+            />
             <p className="text-xs text-slate-600 mt-3">{inspectComplaint.description}</p>
           </div>
         </div>

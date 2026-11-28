@@ -453,8 +453,15 @@ export function CitizenPortal({ drains = [], complaints = [], onRefresh }) {
                         <img
                           src={c.photoUrl}
                           alt="Evidence"
+                          onError={(e) => { e.currentTarget.style.display = "none"; }}
                           className="w-full h-36 object-cover rounded-lg border border-slate-200"
                         />
+                      </div>
+                    )}
+
+                    {c.status === "Resolved" && c.resolutionNotes && (
+                      <div className="mt-2.5 rounded-lg bg-emerald-50 border border-emerald-200 p-2 text-[11px] text-emerald-800">
+                        <strong>Resolution:</strong> {c.resolutionNotes}
                       </div>
                     )}
                   </div>

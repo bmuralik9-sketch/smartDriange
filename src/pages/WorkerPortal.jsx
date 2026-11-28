@@ -212,6 +212,7 @@ export function WorkerPortal({ alerts = [], complaints = [], drains = [], onRefr
                     <img
                       src={c.photoUrl}
                       alt="Complaint evidence"
+                      onError={(e) => { e.currentTarget.style.display = "none"; }}
                       className="h-14 w-14 rounded-lg object-cover border border-slate-200 shrink-0"
                     />
                   )}

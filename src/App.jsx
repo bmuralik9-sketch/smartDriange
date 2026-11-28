@@ -84,7 +84,12 @@ function AppContent() {
     const onPopState = (event) => {
       const state = event.state;
       setNavState((prev) => {
-        if (state && typeof state.navIndex === "number" && prev.stack[state.navIndex]) {
+        if (
+          state &&
+          typeof state.navIndex === "number" &&
+          prev.stack[state.navIndex] &&
+          prev.stack[state.navIndex] === state.pageId
+        ) {
           return { ...prev, index: state.navIndex };
         }
         const hashPage = window.location.hash.replace("#", "");
@@ -147,7 +152,22 @@ function AppContent() {
       setRoads(roadsRes.data || []);
       setRainfall(rainRes.data || {});
       setCanals(canalsRes.data || []);
-      setComplaints(complaintsRes.data || []);
+      const nextComplaints = complaintsRes.data || [];
+      setComplaints((prev) => {
+        if (
+          prev.length === nextComplaints.length &&
+          prev.every(
+            (item, idx) =>
+              item.complaintId === nextComplaints[idx]?.complaintId &&
+              item.status === nextComplaints[idx]?.status &&
+              item.assignedWorker === nextComplaints[idx]?.assignedWorker &&
+              item.resolvedAt === nextComplaints[idx]?.resolvedAt
+          )
+        ) {
+          return prev;
+        }
+        return nextComplaints;
+      });
     } catch (err) {
       console.error("Failed to load initial municipal data:", err);
     } finally {
@@ -442,6 +462,7 @@ function AppContent() {
       {/* New Citizen Complaint Popup Modal on Government Portal */}
       {currentUser?.role === "government" && (
         <ComplaintAlertModal
+          key={activeComplaintPopup?.complaintId || "complaint-popup"}
           complaint={activeComplaintPopup}
           workers={workers}
           onClose={dismissComplaintPopup}

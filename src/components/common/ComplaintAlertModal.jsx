@@ -127,6 +127,7 @@ export function ComplaintAlertModal({
               <img
                 src={complaint.photoUrl}
                 alt="Citizen complaint evidence"
+                onError={(e) => { e.currentTarget.style.display = "none"; }}
                 className="w-full h-40 object-cover"
               />
             </div>

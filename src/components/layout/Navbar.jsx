@@ -65,6 +65,7 @@ export function Navbar({
   const handleToggleNotifications = () => {
     const nextState = !showNotifications;
     markAllNotificationsAsRead();
+    setShowRoleMenu(false);
     setShowNotifications(nextState);
   };
 
@@ -124,6 +125,7 @@ export function Navbar({
     if (notif.data) {
       if (notif.type === "COMPLAINT") {
         if (currentUser.role === "citizen") setActivePage("citizen");
+        else if (currentUser.role === "worker") setActivePage("worker");
         else setActivePage("complaints");
       } else {
         if (onOpenAlert) onOpenAlert(notif.data);
@@ -326,7 +328,10 @@ export function Navbar({
           {/* User Account / Role Menu */}
           <div className="relative">
             <button
-              onClick={() => setShowRoleMenu(!showRoleMenu)}
+              onClick={() => {
+                setShowNotifications(false);
+                setShowRoleMenu(!showRoleMenu);
+              }}
               className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-800 hover:bg-slate-50 transition"
             >
               <span className="text-base">{currentUser.avatar}</span>
