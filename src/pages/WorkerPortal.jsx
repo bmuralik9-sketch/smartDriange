@@ -16,10 +16,12 @@ import {
 } from "lucide-react";
 import { StatusBadge } from "../components/common/StatusBadge";
 import { useAuth } from "../context/AuthContext";
+import { useSocket } from "../context/SocketContext";
 import { api } from "../services/api";
 
 export function WorkerPortal({ alerts = [], complaints = [], drains = [], onRefresh, onNavigate }) {
   const { currentUser } = useAuth();
+  const { latestEvent } = useSocket();
   const workerName = currentUser?.name || "K. Venkateswara Rao";
   const workerId = currentUser?.workerId || "WRK-101";
 
@@ -35,6 +37,24 @@ export function WorkerPortal({ alerts = [], complaints = [], drains = [], onRefr
   const myComplaints = complaints.filter(
     (c) => c.assignedWorker && c.assignedWorker.includes(workerId)
   );
+
+  // Incoming / Unassigned citizen complaint messages visible to field workers
+  const incomingCitizenComplaints = complaints.filter(
+    (c) => c.status !== "Resolved" && (!c.assignedWorker || c.assignedWorker === "Unassigned")
+  );
+
+  const handleClaimComplaint = async (complaint) => {
+    try {
+      await api.updateComplaint(complaint.complaintId, {
+        assignedWorker: `${workerName} (${workerId})`,
+        status: "Worker Dispatched"
+      });
+      setDutyStatus("busy");
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      console.error(err);
+    }
+  };
 
   const handleStartTask = async (task, type) => {
     try {
@@ -142,6 +162,82 @@ export function WorkerPortal({ alerts = [], complaints = [], drains = [], onRefr
           </div>
         </div>
       </div>
+
+      {/* Incoming New Citizen Complaint Messages */}
+      {incomingCitizenComplaints.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-amber-600" />
+              <span>New Citizen Complaint Messages ({incomingCitizenComplaints.length})</span>
+              <span className="ent-badge ent-badge-danger text-[10px] uppercase">New Message</span>
+            </h2>
+            {latestEvent?.type === "complaint_new" && (
+              <span className="text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-full animate-in fade-in">
+                New citizen report received!
+              </span>
+            )}
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-4">
+            {incomingCitizenComplaints.map((c) => (
+              <div
+                key={c.complaintId}
+                className="p-4 rounded-lg border border-amber-200 bg-amber-50/40 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-mono font-semibold text-blue-700">{c.complaintId}</span>
+                    <span className="ent-badge ent-badge-amber text-[10px] uppercase">Client Report</span>
+                  </div>
+                  <StatusBadge status={c.status} size="sm" />
+                </div>
+
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900">{c.category}</h3>
+                    <p className="text-xs text-slate-600 mt-0.5 flex items-center gap-1">
+                      <MapPin className="h-3 w-3 text-slate-400 shrink-0" />
+                      <span>{c.location}</span>
+                    </p>
+                    <p className="text-xs text-slate-700 mt-1.5 bg-white p-2 rounded border border-amber-100">
+                      {c.description}
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Citizen: <strong className="text-slate-800">{c.citizenName}</strong>{" "}
+                      {c.citizenPhone ? `(${c.citizenPhone})` : ""}
+                    </p>
+                  </div>
+                  {c.photoUrl && (
+                    <img
+                      src={c.photoUrl}
+                      alt="Complaint evidence"
+                      className="h-14 w-14 rounded-lg object-cover border border-slate-200 shrink-0"
+                    />
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 pt-2 border-t border-amber-200/60">
+                  <button
+                    type="button"
+                    onClick={() => handleClaimComplaint(c)}
+                    className="flex-1 ent-btn ent-btn-primary text-xs"
+                  >
+                    Accept &amp; Respond
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleResolveTask(c, "complaint")}
+                    className="flex-1 ent-btn ent-btn-success text-xs"
+                  >
+                    Mark Resolved
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Task Queue Section */}
       <div className="space-y-4">

@@ -20,7 +20,10 @@ import {
   LogOut,
   Sparkles,
   Shield,
-  Trash2
+  Trash2,
+  ArrowLeft,
+  ArrowRight,
+  RefreshCw
 } from "lucide-react";
 import { useSocket } from "../../context/SocketContext";
 import { useAuth } from "../../context/AuthContext";
@@ -30,7 +33,12 @@ export function Navbar({
   setActivePage,
   alerts = [],
   complaints = [],
-  onOpenAlert
+  onOpenAlert,
+  canGoBack = false,
+  canGoForward = false,
+  onGoBack,
+  onGoForward,
+  onRefresh
 }) {
   const {
     isConnected,
@@ -49,15 +57,24 @@ export function Navbar({
   const [showRoleMenu, setShowRoleMenu] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [viewedAlerts, setViewedAlerts] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   if (!currentUser) return null;
 
-  // Toggle notifications and auto-clear unread badge count
+  // Toggle notifications and auto-clear unread badge count to zero
   const handleToggleNotifications = () => {
     const nextState = !showNotifications;
+    markAllNotificationsAsRead();
     setShowNotifications(nextState);
-    if (nextState) {
-      markAllNotificationsAsRead();
+  };
+
+  const handleRefreshClick = async () => {
+    if (!onRefresh) return;
+    setIsRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setTimeout(() => setIsRefreshing(false), 400);
     }
   };
 
@@ -179,8 +196,40 @@ export function Navbar({
           })}
         </nav>
 
-        {/* Right Section: Telemetry Pill, Notifications, User Menu, Logout */}
+        {/* Right Section: Navigation Arrows + Refresh, Telemetry Pill, Notifications, User Menu, Logout */}
         <div className="flex items-center gap-2 sm:gap-2.5">
+          {/* Prev / Next Navigation Buttons before Refresh */}
+          <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50/70 p-0.5">
+            <button
+              type="button"
+              onClick={onGoBack}
+              disabled={!canGoBack}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 hover:bg-white hover:text-slate-900 disabled:opacity-35 disabled:hover:bg-transparent transition"
+              title="Previous Page"
+              aria-label="Previous Page"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onGoForward}
+              disabled={!canGoForward}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 hover:bg-white hover:text-slate-900 disabled:opacity-35 disabled:hover:bg-transparent transition"
+              title="Next Page"
+              aria-label="Next Page"
+            >
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleRefreshClick}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 hover:bg-white hover:text-blue-600 transition border-l border-slate-200/80 pl-0.5"
+              title="Refresh Data"
+              aria-label="Refresh Data"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin text-blue-600" : ""}`} />
+            </button>
+          </div>
           
           {/* Live Telemetry Status Pill */}
           <button

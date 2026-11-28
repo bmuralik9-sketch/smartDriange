@@ -3,6 +3,7 @@ import { Navbar } from "./components/layout/Navbar";
 import { SimulationBar } from "./components/simulation/SimulationBar";
 import { EmergencyModal } from "./components/common/EmergencyModal";
 import { AssignWorkerModal } from "./components/common/AssignWorkerModal";
+import { ComplaintAlertModal } from "./components/common/ComplaintAlertModal";
 import { SocketProvider, useSocket } from "./context/SocketContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -29,11 +30,78 @@ import { api } from "./services/api";
 
 function AppContent() {
   const { currentUser } = useAuth();
-  const [activePage, setActivePage] = useState(() => {
-    if (currentUser?.role === "citizen") return "citizen";
-    if (currentUser?.role === "worker") return "worker";
+  const getDefaultPage = (user) => {
+    if (user?.role === "citizen") return "citizen";
+    if (user?.role === "worker") return "worker";
     return "dashboard";
+  };
+
+  const [navState, setNavState] = useState(() => {
+    const initialPage = getDefaultPage(currentUser);
+    return { stack: [initialPage], index: 0 };
   });
+  const activePage = navState.stack[navState.index] || "dashboard";
+
+  const navigateTo = useCallback((pageId, { replace = false } = {}) => {
+    setNavState((prev) => {
+      const current = prev.stack[prev.index];
+      if (current === pageId) return prev;
+      if (replace) {
+        const nextStack = [...prev.stack];
+        nextStack[prev.index] = pageId;
+        window.history.replaceState({ pageId, navIndex: prev.index }, "", `#${pageId}`);
+        return { stack: nextStack, index: prev.index };
+      }
+      const nextStack = [...prev.stack.slice(0, prev.index + 1), pageId];
+      const nextIndex = nextStack.length - 1;
+      window.history.pushState({ pageId, navIndex: nextIndex }, "", `#${pageId}`);
+      return { stack: nextStack, index: nextIndex };
+    });
+  }, []);
+
+  const canGoBack = navState.index > 0;
+  const canGoForward = navState.index < navState.stack.length - 1;
+
+  const handleGoBack = useCallback(() => {
+    if (canGoBack) {
+      window.history.back();
+    }
+  }, [canGoBack]);
+
+  const handleGoForward = useCallback(() => {
+    if (canGoForward) {
+      window.history.forward();
+    }
+  }, [canGoForward]);
+
+  // Sync browser Back/Forward arrows with SPA page state
+  useEffect(() => {
+    const initialPage = getDefaultPage(currentUser);
+    if (!window.history.state?.pageId) {
+      window.history.replaceState({ pageId: initialPage, navIndex: 0 }, "", `#${initialPage}`);
+    }
+
+    const onPopState = (event) => {
+      const state = event.state;
+      setNavState((prev) => {
+        if (state && typeof state.navIndex === "number" && prev.stack[state.navIndex]) {
+          return { ...prev, index: state.navIndex };
+        }
+        const hashPage = window.location.hash.replace("#", "");
+        if (hashPage) {
+          const foundIdx = prev.stack.lastIndexOf(hashPage);
+          if (foundIdx !== -1) {
+            return { ...prev, index: foundIdx };
+          }
+          return { stack: [...prev.stack, hashPage], index: prev.stack.length };
+        }
+        return prev;
+      });
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   const [drains, setDrains] = useState([]);
   const [sensors, setSensors] = useState([]);
@@ -49,7 +117,12 @@ function AppContent() {
   const [activeAlertForModal, setActiveAlertForModal] = useState(null);
   const [workerAssignAlert, setWorkerAssignAlert] = useState(null);
 
-  const { socket, latestEvent, isLiveMonitoringActive } = useSocket();
+  const {
+    latestEvent,
+    isLiveMonitoringActive,
+    activeComplaintPopup,
+    dismissComplaintPopup
+  } = useSocket();
 
   // Load all initial data from backend API
   const loadInitialData = useCallback(async (isSilent = false) => {
@@ -91,9 +164,9 @@ function AppContent() {
   // Synchronize default page when switching role
   useEffect(() => {
     if (!currentUser) return;
-    if (currentUser.role === "citizen") setActivePage("citizen");
-    else if (currentUser.role === "worker") setActivePage("worker");
-    else setActivePage("dashboard");
+    const defaultPage = getDefaultPage(currentUser);
+    setNavState({ stack: [defaultPage], index: 0 });
+    window.history.replaceState({ pageId: defaultPage, navIndex: 0 }, "", `#${defaultPage}`);
   }, [currentUser?.role]);
 
   // LIVE MONITORING FIX: Automatic resilient background polling (every 3.5s)
@@ -176,14 +249,36 @@ function AppContent() {
     }
   };
 
+  const handleAssignComplaintWorker = async (complaintId, workerLabel) => {
+    try {
+      await api.updateComplaint(complaintId, {
+        assignedWorker: workerLabel,
+        status: "Worker Dispatched"
+      });
+      loadInitialData(true);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleResolveComplaintFromPopup = async (complaintId) => {
+    try {
+      await api.updateComplaint(complaintId, {
+        status: "Resolved",
+        resolutionNotes: "Verified and resolved by municipal command."
+      });
+      loadInitialData(true);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   // MANDATORY LOGIN GATE: Show Flipkart-Style Login Page on Startup if not authenticated
   if (!currentUser) {
     return (
       <LoginPage
         onLoginSuccess={(user) => {
-          if (user?.role === "citizen") setActivePage("citizen");
-          else if (user?.role === "worker") setActivePage("worker");
-          else setActivePage("dashboard");
+          navigateTo(getDefaultPage(user), { replace: true });
         }}
       />
     );
@@ -198,10 +293,15 @@ function AppContent() {
       {/* Main Header / Navigation */}
       <Navbar
         activePage={activePage}
-        setActivePage={setActivePage}
+        setActivePage={navigateTo}
         alerts={alerts}
         complaints={complaints}
         onOpenAlert={setActiveAlertForModal}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        onGoBack={handleGoBack}
+        onGoForward={handleGoForward}
+        onRefresh={() => loadInitialData(true)}
       />
 
       {/* Main Page Body */}
@@ -231,7 +331,7 @@ function AppContent() {
                 complaints={complaints}
                 drains={drains}
                 onRefresh={() => loadInitialData(true)}
-                onNavigate={setActivePage}
+                onNavigate={navigateTo}
               />
             )}
 
@@ -245,7 +345,7 @@ function AppContent() {
             )}
 
             {activePage === "home" && (
-              <HomePage onEnterDashboard={(page) => setActivePage(page || "dashboard")} />
+              <HomePage onEnterDashboard={(page) => navigateTo(page || "dashboard")} />
             )}
 
             {activePage === "dashboard" && (
@@ -256,7 +356,7 @@ function AppContent() {
                 workers={workers}
                 roads={roads}
                 rainfall={rainfall}
-                onNavigate={setActivePage}
+                onNavigate={navigateTo}
                 onOpenAlert={setActiveAlertForModal}
               />
             )}
@@ -278,7 +378,7 @@ function AppContent() {
                 drains={drains}
                 sensors={sensors}
                 onAssignWorker={handleOpenAssignModal}
-                onNavigate={setActivePage}
+                onNavigate={navigateTo}
               />
             )}
 
@@ -296,7 +396,7 @@ function AppContent() {
                 workers={workers}
                 onRefresh={() => loadInitialData(true)}
                 onAssignWorker={handleOpenAssignModal}
-                onNavigate={setActivePage}
+                onNavigate={navigateTo}
               />
             )}
 
@@ -308,7 +408,7 @@ function AppContent() {
             )}
 
             {activePage === "roads" && (
-              <RoadFloodingPage roads={roads} onNavigate={setActivePage} />
+              <RoadFloodingPage roads={roads} onNavigate={navigateTo} />
             )}
 
             {activePage === "workers" && (
@@ -334,10 +434,25 @@ function AppContent() {
         onAssignWorker={handleOpenAssignModal}
         onViewMap={() => {
           setActiveAlertForModal(null);
-          setActivePage("map");
+          navigateTo("map");
         }}
         onResolve={handleResolveAlert}
       />
+
+      {/* New Citizen Complaint Popup Modal on Government Portal */}
+      {currentUser?.role === "government" && (
+        <ComplaintAlertModal
+          complaint={activeComplaintPopup}
+          workers={workers}
+          onClose={dismissComplaintPopup}
+          onAssignWorker={handleAssignComplaintWorker}
+          onResolve={handleResolveComplaintFromPopup}
+          onViewComplaints={() => {
+            dismissComplaintPopup();
+            navigateTo("complaints");
+          }}
+        />
+      )}
 
       {/* Assign Sanitation Worker Modal */}
       <AssignWorkerModal

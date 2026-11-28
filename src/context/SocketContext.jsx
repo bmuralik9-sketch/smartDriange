@@ -8,6 +8,7 @@ export function SocketProvider({ children }) {
   const [isConnected, setIsConnected] = useState(false);
   const [latestEvent, setLatestEvent] = useState(null);
   const [emergencyAlert, setEmergencyAlert] = useState(null);
+  const [activeComplaintPopup, setActiveComplaintPopup] = useState(null);
   const [lastTelemetryTimestamp, setLastTelemetryTimestamp] = useState(Date.now());
   const [isLiveMonitoringActive, setIsLiveMonitoringActive] = useState(true);
 
@@ -90,6 +91,14 @@ export function SocketProvider({ children }) {
     setNotifications([]);
   }, []);
 
+  // Add a notification manually with deduplication by id
+  const addNotification = useCallback((notif) => {
+    setNotifications((prev) => {
+      const filtered = notif.id ? prev.filter((item) => item.id !== notif.id) : prev;
+      return [notif, ...filtered].slice(0, 25);
+    });
+  }, []);
+
   useEffect(() => {
     const socketServerUrl =
       window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
@@ -138,29 +147,74 @@ export function SocketProvider({ children }) {
     socketInstance.on("complaint_new", (complaint) => {
       setLatestEvent({ type: "complaint_new", data: complaint, timestamp: Date.now() });
       setLastTelemetryTimestamp(Date.now());
+      setActiveComplaintPopup(complaint);
 
       const newNotif = {
-        id: `NOTIF-${Date.now()}`,
+        id: `NOTIF-CMP-NEW-${complaint.complaintId}`,
         alertId: complaint.complaintId,
         title: `👤 New Citizen Complaint: ${complaint.category}`,
-        message: `${complaint.location} - ${complaint.description}`,
+        message: `${complaint.location} — ${complaint.description}`,
         time: "Just now",
         type: "COMPLAINT",
         read: false,
         data: complaint
       };
 
-      setNotifications((prev) => [newNotif, ...prev.slice(0, 19)]);
+      setNotifications((prev) => [newNotif, ...prev.filter((n) => n.id !== newNotif.id)].slice(0, 25));
     });
 
     socketInstance.on("alert_update", (alert) => {
       setLatestEvent({ type: "alert_update", data: alert, timestamp: Date.now() });
       setLastTelemetryTimestamp(Date.now());
+
+      if (alert.status === "Resolved" || alert.status === "Assigned") {
+        const updateNotif = {
+          id: `NOTIF-ALT-${alert.status}-${alert.alertId}`,
+          alertId: alert.alertId,
+          title:
+            alert.status === "Resolved"
+              ? `✅ Alert Resolved: ${alert.alertId}`
+              : `👷 Worker Assigned: ${alert.alertId}`,
+          message:
+            alert.status === "Resolved"
+              ? `${alert.location} — ${alert.resolutionNotes || "Drainage blockage cleared."}`
+              : `${alert.assignedWorker} dispatched to ${alert.location}`,
+          time: "Just now",
+          type: alert.status === "Resolved" ? "RESOLVED" : "INFO",
+          read: false,
+          data: alert
+        };
+        setNotifications((prev) => [updateNotif, ...prev.filter((n) => n.id !== updateNotif.id)].slice(0, 25));
+      }
     });
 
     socketInstance.on("complaint_update", (complaint) => {
       setLatestEvent({ type: "complaint_update", data: complaint, timestamp: Date.now() });
       setLastTelemetryTimestamp(Date.now());
+
+      setActiveComplaintPopup((prev) =>
+        prev?.complaintId === complaint.complaintId ? null : prev
+      );
+
+      if (complaint.status === "Resolved" || complaint.status === "Worker Dispatched") {
+        const updateNotif = {
+          id: `NOTIF-CMP-${complaint.status}-${complaint.complaintId}`,
+          alertId: complaint.complaintId,
+          title:
+            complaint.status === "Resolved"
+              ? `✅ Complaint Resolved: ${complaint.complaintId}`
+              : `👷 Worker Dispatched: ${complaint.complaintId}`,
+          message:
+            complaint.status === "Resolved"
+              ? `${complaint.location} — ${complaint.resolutionNotes || "Grievance resolved and drain cleared."}`
+              : `${complaint.assignedWorker} dispatched to ${complaint.location}`,
+          time: "Just now",
+          type: "COMPLAINT",
+          read: false,
+          data: complaint
+        };
+        setNotifications((prev) => [updateNotif, ...prev.filter((n) => n.id !== updateNotif.id)].slice(0, 25));
+      }
     });
 
     socketInstance.on("drain_update", (drain) => {
@@ -199,6 +253,10 @@ export function SocketProvider({ children }) {
     setEmergencyAlert(null);
   };
 
+  const dismissComplaintPopup = () => {
+    setActiveComplaintPopup(null);
+  };
+
   return (
     <SocketContext.Provider
       value={{
@@ -208,6 +266,10 @@ export function SocketProvider({ children }) {
         emergencyAlert,
         setEmergencyAlert,
         dismissEmergencyAlert,
+        activeComplaintPopup,
+        setActiveComplaintPopup,
+        dismissComplaintPopup,
+        addNotification,
         notifications,
         unreadAlertsCount,
         markNotificationAsRead,

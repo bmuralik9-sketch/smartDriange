@@ -19,13 +19,28 @@ export function ComplaintsAdminPage({ complaints = [], workers = [], onRefresh }
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [inspectComplaint, setInspectComplaint] = useState(null);
-  const [assigningId, setAssigningId] = useState(null);
+  const [resolutionNotes, setResolutionNotes] = useState({});
 
   const handleAssignWorker = async (complaintId, workerLabel) => {
     try {
       await api.updateComplaint(complaintId, {
         assignedWorker: workerLabel,
         status: "Worker Dispatched"
+      });
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleResolveComplaint = async (complaintId) => {
+    try {
+      const notes =
+        resolutionNotes[complaintId] ||
+        "Site inspected and drainage obstruction cleared by municipal team.";
+      await api.updateComplaint(complaintId, {
+        status: "Resolved",
+        resolutionNotes: notes
       });
       if (onRefresh) onRefresh();
     } catch (err) {
@@ -150,28 +165,54 @@ export function ComplaintsAdminPage({ complaints = [], workers = [], onRefresh }
               </div>
             </div>
 
-            {/* Worker Dispatch Selector */}
+            {/* Worker Dispatch & Resolution Controls */}
             <div className="mt-4 pt-3 border-t border-slate-100 space-y-2">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-slate-500">Assigned Worker:</span>
                 <span className="font-semibold text-slate-800">{c.assignedWorker || "Unassigned"}</span>
               </div>
 
-              {c.status !== "Resolved" && (
-                <select
-                  defaultValue=""
-                  onChange={(e) => {
-                    if (e.target.value) handleAssignWorker(c.complaintId, e.target.value);
-                  }}
-                  className="ent-input w-full text-xs py-1.5"
-                >
-                  <option value="" disabled>Dispatch Worker to Site...</option>
-                  {workers.map((w) => (
-                    <option key={w.workerId} value={`${w.name} (${w.workerId})`}>
-                      {w.name} ({w.area} - {w.status})
-                    </option>
-                  ))}
-                </select>
+              {c.status !== "Resolved" ? (
+                <>
+                  <select
+                    defaultValue=""
+                    onChange={(e) => {
+                      if (e.target.value) handleAssignWorker(c.complaintId, e.target.value);
+                    }}
+                    className="ent-input w-full text-xs py-1.5"
+                  >
+                    <option value="" disabled>Dispatch Worker to Site...</option>
+                    {workers.map((w) => (
+                      <option key={w.workerId} value={`${w.name} (${w.workerId})`}>
+                        {w.name} ({w.area} - {w.status})
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="Resolution notes (optional)..."
+                      value={resolutionNotes[c.complaintId] || ""}
+                      onChange={(e) =>
+                        setResolutionNotes({ ...resolutionNotes, [c.complaintId]: e.target.value })
+                      }
+                      className="ent-input flex-1 text-xs py-1"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleResolveComplaint(c.complaintId)}
+                      className="ent-btn ent-btn-success text-xs py-1 px-2.5 shrink-0"
+                    >
+                      <CheckCircle className="h-3.5 w-3.5" />
+                      <span>Resolve</span>
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-2 text-[11px] text-emerald-800 flex items-start gap-1.5">
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>{c.resolutionNotes || "Resolved by municipal team."}</span>
+                </div>
               )}
             </div>
           </div>

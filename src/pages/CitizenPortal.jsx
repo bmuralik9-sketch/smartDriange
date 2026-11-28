@@ -19,12 +19,15 @@ import {
 } from "lucide-react";
 import { StatusBadge } from "../components/common/StatusBadge";
 import { useAuth } from "../context/AuthContext";
+import { useSocket } from "../context/SocketContext";
 import { api } from "../services/api";
 
 export function CitizenPortal({ drains = [], complaints = [], onRefresh }) {
+  const { addNotification } = useSocket();
   const { currentUser } = useAuth();
 
   const [activeTab, setActiveTab] = useState("report"); // 'report' or 'my-complaints'
+  const [pageIndex, setPageIndex] = useState(0); // pagination index for complaints list
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState(null);
 
@@ -75,7 +78,20 @@ export function CitizenPortal({ drains = [], complaints = [], onRefresh }) {
       };
 
       const res = await api.createComplaint(payload);
-      setSuccessMessage(`Complaint lodged successfully! Reference ID: ${res.data?.complaintId || "CMP-NEW"}`);
+      const created = res.data;
+      if (created && addNotification) {
+        addNotification({
+          id: `NOTIF-CMP-NEW-${created.complaintId}`,
+          alertId: created.complaintId,
+          title: `👤 New Citizen Complaint: ${created.category}`,
+          message: `${created.location} — ${created.description}`,
+          time: "Just now",
+          type: "COMPLAINT",
+          read: false,
+          data: created
+        });
+      }
+      setSuccessMessage(`Complaint lodged successfully! Reference ID: ${created?.complaintId || "CMP-NEW"}`);
       setDescription("");
       setPhotoPreview(null);
       if (onRefresh) onRefresh();
@@ -357,18 +373,49 @@ export function CitizenPortal({ drains = [], complaints = [], onRefresh }) {
       )}
 
       {/* TAB 2: MY TRACKED COMPLAINTS */}
-      {activeTab === "my-complaints" && (
+      {activeTab === "my-complaints" && (() => {
+        const pageSize = 6;
+        const maxPage = Math.max(0, Math.ceil(complaints.length / pageSize) - 1);
+        const safePageIndex = Math.min(pageIndex, maxPage);
+        const paginatedComplaints = complaints.slice(
+          safePageIndex * pageSize,
+          (safePageIndex + 1) * pageSize
+        );
+        return (
         <div className="p-6 ent-card space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <h2 className="text-sm font-semibold text-slate-900">
               My Submitted Civic Grievances ({complaints.length})
             </h2>
-            <button
-              onClick={() => onRefresh && onRefresh()}
-              className="ent-btn ent-btn-secondary text-xs py-1 px-3"
-            >
-              Refresh Status
-            </button>
+
+            <div className="flex items-center gap-2">
+              {/* Prev / Next Pagination before Refresh */}
+              <div className="flex gap-1 items-center">
+                <button
+                  type="button"
+                  onClick={() => setPageIndex(Math.max(safePageIndex - 1, 0))}
+                  disabled={safePageIndex === 0}
+                  className="ent-btn ent-btn-secondary text-xs py-1 px-2.5 disabled:opacity-50"
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPageIndex(Math.min(safePageIndex + 1, maxPage))}
+                  disabled={safePageIndex >= maxPage}
+                  className="ent-btn ent-btn-secondary text-xs py-1 px-2.5 disabled:opacity-50"
+                >
+                  Next
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => onRefresh && onRefresh()}
+                className="ent-btn ent-btn-secondary text-xs py-1 px-3"
+              >
+                Refresh Status
+              </button>
+            </div>
           </div>
 
           {complaints.length === 0 ? (
@@ -379,7 +426,7 @@ export function CitizenPortal({ drains = [], complaints = [], onRefresh }) {
             </div>
           ) : (
             <div className="grid md:grid-cols-2 gap-4">
-              {complaints.map((c) => (
+              {paginatedComplaints.map((c) => (
                 <div
                   key={c.complaintId}
                   className="p-4 rounded-lg border border-slate-200 bg-white flex flex-col justify-between"
@@ -423,7 +470,8 @@ export function CitizenPortal({ drains = [], complaints = [], onRefresh }) {
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
     </div>
   );
