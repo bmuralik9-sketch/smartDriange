@@ -126,8 +126,42 @@ function AppContent() {
     latestEvent,
     isLiveMonitoringActive,
     activeComplaintPopup,
-    dismissComplaintPopup
+    setActiveComplaintPopup,
+    dismissComplaintPopup,
+    addNotification
   } = useSocket();
+
+  const SEEDED_COMPLAINT_IDS = useCallback(
+    () => new Set(["CMP-2026-001", "CMP-2026-002", "CMP-2026-003"]),
+    []
+  );
+
+  const getDismissedPopupIds = useCallback(() => {
+    try {
+      const raw = sessionStorage.getItem("smart_drainage_dismissed_popups");
+      return raw ? new Set(JSON.parse(raw)) : new Set();
+    } catch {
+      return new Set();
+    }
+  }, []);
+
+  const markPopupDismissed = useCallback((complaintId) => {
+    if (!complaintId) return;
+    try {
+      const current = getDismissedPopupIds();
+      current.add(complaintId);
+      sessionStorage.setItem("smart_drainage_dismissed_popups", JSON.stringify([...current]));
+    } catch {
+      // ignore storage errors
+    }
+  }, [getDismissedPopupIds]);
+
+  const handleDismissComplaintPopup = useCallback(() => {
+    if (activeComplaintPopup?.complaintId) {
+      markPopupDismissed(activeComplaintPopup.complaintId);
+    }
+    dismissComplaintPopup();
+  }, [activeComplaintPopup, dismissComplaintPopup, markPopupDismissed]);
 
   // Load all initial data from backend API
   const loadInitialData = useCallback(async (isSilent = false) => {
@@ -168,6 +202,29 @@ function AppContent() {
         }
         return nextComplaints;
       });
+
+      // Surface any newly filed Pending citizen complaints (works across tabs/reloads too)
+      const seededIds = SEEDED_COMPLAINT_IDS();
+      const dismissedIds = getDismissedPopupIds();
+      const newestPending = nextComplaints.find(
+        (c) =>
+          c.status === "Pending" &&
+          !seededIds.has(c.complaintId) &&
+          !dismissedIds.has(c.complaintId)
+      );
+      if (newestPending) {
+        addNotification({
+          id: `NOTIF-CMP-NEW-${newestPending.complaintId}`,
+          alertId: newestPending.complaintId,
+          title: `👤 New Citizen Complaint: ${newestPending.category}`,
+          message: `${newestPending.location} — ${newestPending.description}`,
+          time: "Just now",
+          type: "COMPLAINT",
+          read: false,
+          data: newestPending
+        });
+        setActiveComplaintPopup((curr) => curr || newestPending);
+      }
     } catch (err) {
       console.error("Failed to load initial municipal data:", err);
     } finally {
@@ -271,6 +328,7 @@ function AppContent() {
 
   const handleAssignComplaintWorker = async (complaintId, workerLabel) => {
     try {
+      markPopupDismissed(complaintId);
       await api.updateComplaint(complaintId, {
         assignedWorker: workerLabel,
         status: "Worker Dispatched"
@@ -283,6 +341,7 @@ function AppContent() {
 
   const handleResolveComplaintFromPopup = async (complaintId) => {
     try {
+      markPopupDismissed(complaintId);
       await api.updateComplaint(complaintId, {
         status: "Resolved",
         resolutionNotes: "Verified and resolved by municipal command."
@@ -361,6 +420,7 @@ function AppContent() {
                 complaints={complaints}
                 workers={workers}
                 onRefresh={() => loadInitialData(true)}
+                onShowPopup={(complaint) => setActiveComplaintPopup(complaint)}
               />
             )}
 
@@ -465,11 +525,11 @@ function AppContent() {
           key={activeComplaintPopup?.complaintId || "complaint-popup"}
           complaint={activeComplaintPopup}
           workers={workers}
-          onClose={dismissComplaintPopup}
+          onClose={handleDismissComplaintPopup}
           onAssignWorker={handleAssignComplaintWorker}
           onResolve={handleResolveComplaintFromPopup}
           onViewComplaints={() => {
-            dismissComplaintPopup();
+            handleDismissComplaintPopup();
             navigateTo("complaints");
           }}
         />

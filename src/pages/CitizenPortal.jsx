@@ -23,7 +23,7 @@ import { useSocket } from "../context/SocketContext";
 import { api } from "../services/api";
 
 export function CitizenPortal({ drains = [], complaints = [], onRefresh }) {
-  const { addNotification } = useSocket();
+  const { addNotification, setActiveComplaintPopup } = useSocket();
   const { currentUser } = useAuth();
 
   const [activeTab, setActiveTab] = useState("report"); // 'report' or 'my-complaints'
@@ -79,17 +79,22 @@ export function CitizenPortal({ drains = [], complaints = [], onRefresh }) {
 
       const res = await api.createComplaint(payload);
       const created = res.data;
-      if (created && addNotification) {
-        addNotification({
-          id: `NOTIF-CMP-NEW-${created.complaintId}`,
-          alertId: created.complaintId,
-          title: `👤 New Citizen Complaint: ${created.category}`,
-          message: `${created.location} — ${created.description}`,
-          time: "Just now",
-          type: "COMPLAINT",
-          read: false,
-          data: created
-        });
+      if (created) {
+        if (setActiveComplaintPopup) {
+          setActiveComplaintPopup(created);
+        }
+        if (addNotification) {
+          addNotification({
+            id: `NOTIF-CMP-NEW-${created.complaintId}`,
+            alertId: created.complaintId,
+            title: `👤 New Citizen Complaint: ${created.category}`,
+            message: `${created.location} — ${created.description}`,
+            time: "Just now",
+            type: "COMPLAINT",
+            read: false,
+            data: created
+          });
+        }
       }
       setSuccessMessage(`Complaint lodged successfully! Reference ID: ${created?.complaintId || "CMP-NEW"}`);
       setDescription("");

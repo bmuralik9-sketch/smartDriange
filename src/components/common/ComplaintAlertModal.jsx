@@ -49,7 +49,7 @@ export function ComplaintAlertModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="relative w-full max-w-lg ent-card p-6 border-blue-200 shadow-xl">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-100">

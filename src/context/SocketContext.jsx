@@ -91,11 +91,13 @@ export function SocketProvider({ children }) {
     setNotifications([]);
   }, []);
 
-  // Add a notification manually with deduplication by id
+  // Add a notification manually with deduplication by id (preserves read state if already present)
   const addNotification = useCallback((notif) => {
     setNotifications((prev) => {
-      const filtered = notif.id ? prev.filter((item) => item.id !== notif.id) : prev;
-      return [notif, ...filtered].slice(0, 25);
+      if (notif.id && prev.some((item) => item.id === notif.id)) {
+        return prev;
+      }
+      return [notif, ...prev].slice(0, 25);
     });
   }, []);
 

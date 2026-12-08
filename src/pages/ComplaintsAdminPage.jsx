@@ -15,7 +15,7 @@ import {
 import { StatusBadge } from "../components/common/StatusBadge";
 import { api } from "../services/api";
 
-export function ComplaintsAdminPage({ complaints = [], workers = [], onRefresh }) {
+export function ComplaintsAdminPage({ complaints = [], workers = [], onRefresh, onShowPopup }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [inspectComplaintId, setInspectComplaintId] = useState(null);
@@ -103,6 +103,34 @@ export function ComplaintsAdminPage({ complaints = [], workers = [], onRefresh }
           </span>
         </div>
       </div>
+
+      {/* Pending Citizen Alert Banner */}
+      {complaints.some((c) => (c.status || "").toLowerCase() === "pending") && (() => {
+        const latestPending = complaints.find((c) => (c.status || "").toLowerCase() === "pending");
+        return (
+          <div className="p-4 rounded-xl border border-amber-300 bg-amber-50/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs">
+              <div className="flex items-center gap-2 font-semibold text-amber-900">
+                <span className="h-2 w-2 rounded-full bg-red-600 animate-ping" />
+                <span>New Citizen Complaint Awaiting Action: {latestPending.complaintId}</span>
+              </div>
+              <p className="text-amber-800 mt-0.5">
+                <strong>{latestPending.category}</strong> at {latestPending.location} — {latestPending.description}
+              </p>
+            </div>
+            {onShowPopup && (
+              <button
+                type="button"
+                onClick={() => onShowPopup(latestPending)}
+                className="ent-btn ent-btn-primary text-xs shrink-0"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>Open Complaint Popup</span>
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 p-3 ent-card">
